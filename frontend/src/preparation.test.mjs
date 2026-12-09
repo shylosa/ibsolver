@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {parsePreparation, parseWorkbookPreparation, parseKTSelection, ktSelectValue, displayPreparation, normalizeLeadingZero, preparationFields, workbookPreparationFields, preparationResultPanel, formaOptions, ktOptions, KT_CUSTOM_VALUE} from './preparation.mjs';
+import {parsePreparation, parseWorkbookPreparation, parseKTSelection, ktSelectValue, displayPreparation, normalizeLeadingZero, validateBallisticsForCalculate, preparationFields, barrelMassFields, allPreparationFields, workbookPreparationFields, preparationResultPanel, formaOptions, ktOptions, KT_CUSTOM_VALUE} from './preparation.mjs';
 
 test('historical workbook editor exposes exactly seven inputs and confirmed units', () => {
     assert.deepEqual(workbookPreparationFields.map(({key}) => key), ['d', 'q', 'vd', 'lc', 'ns', 'f1', 'af']);
@@ -151,4 +151,31 @@ test('reject partial, malformed, overflow and underflow without prefix parsing',
     assert.throws(() => parsePreparation('5e-324', 'd'));
     assert.equal(parsePreparation('0e-999', 'd'), 0);
     assert.match(displayPreparation(Number.MAX_VALUE, 'd'), /e311$/);
+});
+
+test('optional barrel-mass fields convert SIGMAE MPa<->Pa and keep 22 core fields intact', () => {
+    assert.equal(preparationFields.length, 22);
+    assert.equal(barrelMassFields.length, 5);
+    assert.equal(allPreparationFields.length, 27);
+    assert.deepEqual(barrelMassFields.map(f => f.key), ['sigmaE', 'nk', 'nc', 'nd', 'ksogl']);
+    assert.equal(parsePreparation('900', 'sigmaE'), 900e6);
+    assert.equal(displayPreparation(900e6, 'sigmaE'), '900');
+    assert.equal(parsePreparation('2,4', 'ksogl'), 2.4);
+    assert.equal(displayPreparation(2.4, 'ksogl'), '2.4');
+    assert.equal(parsePreparation('', 'sigmaE'), null);
+});
+
+test('validateBallisticsForCalculate flags missing and invalid fields without defaults', () => {
+    const emptyErrors = validateBallisticsForCalculate({});
+    assert.equal(emptyErrors.length, 22);
+    const valid = {
+        pmax: 270e6, vd: 810, d: 0.1524, q: 43.6, ns: 0.82, hi: 1.285, af: 1.06,
+        pfor: 0, kt: 0, tn: -40, forma: 6, omega: 11.64, w0: 0.0171, ro: 1620,
+        tg15: 2700, ku1: 0, f1: 1e6, u15: 0.65e-9, svod: 0.0012, pvos: 10e6, tvos: 1600, lc: 6.275,
+    };
+    assert.deepEqual(validateBallisticsForCalculate(valid), []);
+    assert.equal(validateBallisticsForCalculate({...valid, d: 0, pfor: -1}).map(e => e.key).join(','), 'd,pfor');
+    // Partial optional barrel-mass parameters must flag the remaining 4 fields.
+    assert.equal(validateBallisticsForCalculate({...valid, sigmaE: 900e6}).length, 4);
+    assert.deepEqual(validateBallisticsForCalculate({...valid, sigmaE: 900e6, nk: 1.4, nc: 1.2, nd: 1.9, ksogl: 2.4}), []);
 });

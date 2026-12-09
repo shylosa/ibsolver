@@ -16,47 +16,54 @@
 
 **IBSolver** — настільний застосунок для Windows 10/11 (Go + Wails v2 + SQLite).
 Мета: введення, збереження та чисельний розрахунок фізичних конфігурацій.
-Три режими: **preparation** (підготовчі дані, балістика OZVB-3A/Slukhotsky),
-**oscillator** (m·x″+c·x′+k·x=0, RK45), **demo** (математичні криві, тестування UI).
+Два режими: **preparation** (балістика OZVB-3A/Слухоцький + екран «Підготовчі дані» за книгою `Диплом.xls`),
+**oscillator** (m·x″+c·x′+k·x=0, RK45).
 
 ```
 ibsolver/
 ├── main.go                     # Точка входу Wails
+├── version.go                  # Константа Version ("1.1") для заголовка вікна
 ├── app.go                      # Тонкий Wails bridge (єдина точка Go→JS API)
-├── exchange.go                 # JSON-обмін конфігураціями (import/export)
+├── exchange.go                 # JSON-обмін конфігураціями та CSV-експорт
 ├── external.go                 # Імпорт CSV зовнішніх результатів
 ├── internal/
 │   ├── domain/                 # Типи й валідація — без Wails, без SQLite
 │   │   ├── model.go            # State, Configuration, Run, Settings, ChartData, Series
-│   │   ├── preparation.go      # PreparationInputs (7 полів: d, q, vd, lc, ns, f1, af)
+│   │   ├── preparation.go      # PreparationInputs (22 + 5 опц. полів), PreparationWorkbookInputs (7 полів)
+│   │   ├── workbook.go         # WorkbookVersion, валідація та порівняння workbook-запусків
 │   │   ├── numerical.go        # NumericalExample, NumericalSummary, NumericalVersion
 │   │   ├── series.go           # SeriesID(), BindSeries()
 │   │   └── external.go         # ExternalResult
-│   ├── application/            # Координація сценаріїв (mutex, cancel, snapshot)
-│   │   ├── service.go          # Calculate, Load, Save*, CancelCalculation, CreateDemo
-│   │   ├── exchange.go         # validateExchange, completeConfigurationJSON
-│   │   └── external.go         # PreviewExternalImport, SaveExternalImport, DeleteExternal
-│   ├── storage/sqlite/         # SQL, міграції v1→v3, транзакції, відновлення
-│   │   ├── store.go            # Open, migrate, SaveConfiguration, SaveRun, Load, latestRun
+│   ├── prepcalc/               # Розрахунок підготовчих даних за Диплом.xls і Таблицею 1 Слухоцького
+│   │   ├── prepcalc.go         # Calculate, Inputs, Result, TransferResult
+│   │   └── table1.go           # DefaultTable1, MatchIndex, Interpolate
+│   ├── application/            # Координація сценаріїв (mutex, cancel, shutdown, snapshot)
+│   │   ├── service.go          # Calculate, CalculateWorkbook, Load, Save*, Rename/Delete/Duplicate
+│   │   ├── exchange.go         # JSON exchange v1/v2, CSV export, ReadSeriesCSV (вкл. t_ms)
+│   │   └── external.go         # PreviewExternal, SaveExternalImport, OpenExternal, DeleteExternal
+│   ├── storage/sqlite/         # SQL, міграції v1→v4, транзакції, відновлення
+│   │   ├── store.go            # Open, migrate, DBPathNextTo, SaveConfiguration, SaveRun, Load
 │   │   ├── parameters.go       # Typed envelope format:1 (encode/decode)
-│   │   └── external.go         # SaveExternal, ListExternal, DeleteExternal
+│   │   └── external.go         # SaveExternal, ListExternal, OpenExternal, DeleteExternal
 │   ├── chartdata/              # Генерація часових рядів (6 серій на запуск)
-│   │   ├── ballistics.go       # OZVB-3A IVP → P, T, V, L, PSI, G
-│   │   ├── oscillator.go       # Адаптер ode.Integrate → 6 серій (x, v, a, Ek, Ep, E)
-│   │   └── demo.go             # Математичні демо-криві
+│   │   ├── ballistics.go       # OZVB-3A IVP (Dormand-Prince RK45 + події) → P, T, V, L, PSI, G
+│   │   └── oscillator.go       # Адаптер ode.Integrate → 6 серій (x, v, a, Ek, Ep, E)
 │   └── ode/
-│       └── rk45.go             # Dormand-Prince 5(4) — без жодних залежностей
+│       └── rk45.go             # Dormand-Prince 5(4) (Integrate + Step) — без жодних залежностей
 ├── frontend/
 │   ├── src/
 │   │   ├── main.js             # Основний модуль UI (Vanilla JS)
-│   │   ├── chart.js            # Canvas компонент TimeSeriesChart (zoom/pan/cursor)
-│   │   ├── preparation.mjs     # preparationFields, parsePreparation, displayPreparation
+│   │   ├── chart.js            # Canvas компонент TimeSeriesChart (pan/cursor, % вісь Y)
+│   │   ├── preparation.mjs     # preparationFields (22), barrelMassFields (5), workbookPreparationFields (7)
+│   │   ├── preparation-tables.mjs / preparation-table-view.mjs
+│   │   ├── workbook-results.mjs / workbook-transfer.mjs
 │   │   ├── external.mjs        # externalMetadata (метадані CSV-імпорту)
 │   │   └── debounce.mjs        # DebouncedTask (autosave 450 мс)
 │   └── wailsjs/                # Автогенеровані Go→JS bindings (не редагувати вручну)
 ├── docs/
-│   ├── EDITOR_CONTRACT.md      # Технічний контракт Stage 6A (підготовчі дані)
+│   ├── EDITOR_CONTRACT.md      # Технічний контракт редактора підготовчих даних
 │   ├── LEGACY_SPEC.md          # Специфікація BAS/XLS-джерел (тільки читання)
+│   ├── PREPARATION_XLS_AUDIT.md
 │   └── SOURCES.md
 ├── AGENTS.md                   # Цей файл — правила для агента
 └── ROADMAP.md                  # Живий трекер стану
@@ -106,7 +113,7 @@ ibsolver/
 ### SQL / SQLite
 
 - Виконуй транзакції через `db.Begin()`, `defer tx.Rollback()` і явний `tx.Commit()`.
-- **Schema version**: `PRAGMA user_version` (зараз 3). Нова таблиця/колонка → новий `version < N` блок у `migrate()` та інкремент версії.
+- **Schema version**: `PRAGMA user_version` (зараз 4). Нова таблиця/колонка → новий `version < N` блок у `migrate()` та інкремент версії.
 - **Дані серій**: gzip JSON BLOB у `run_series`. Ліміт читання — 20 MiB.
 - **Незмінні зовнішні результати**: тригер `external_results_immutable` в схемі.
 - **DB path**: виключно portable — `ibsolver.db` у каталозі виконуваного файлу

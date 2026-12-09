@@ -160,7 +160,7 @@ func TestCancelActiveCalculationDoesNotBlockLoad(t *testing.T) {
 	if _, err := service.Calculate(context.Background(), state.Active.ID); err == nil {
 		t.Fatal("allowed concurrent calculation")
 	}
-	service.CancelCalculation()
+	service.Shutdown()
 	select {
 	case err := <-done:
 		if !errors.Is(err, context.Canceled) {

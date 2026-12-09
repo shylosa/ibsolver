@@ -58,7 +58,7 @@ test('historical preparation tables preserve workbook structure and empty cells'
     assert.equal(table1.columns[6].headerColSpan, 2);
     assert.equal(table1.columns[7].headerHidden, true);
     assert.equal(table1.columns[2].label, ' Delta,  ');
-    assert.equal(table1.columns[2].unit, 'кг/м3  ');
+    assert.equal(table1.columns[2].unit, 'кг/куб.м  ');
     assert.equal(table1.columns[1].unit, 'МПа');
     assert.equal(table3.columns[0].label, ' Марка пороха');
     assert.deepEqual(table1.rows.filter(row => row.group).map(row => [row.group.label, row.group.rowSpan]), [
@@ -98,7 +98,7 @@ test('table 1 headers pair each column label with its unit in one line', () => {
     assert.equal(cells.length, preparationTables[0].columns.length - 1);
     assert.equal(cells[0].children[0].textContent, 'Ce, ');
     assert.equal(cells[0].children[1].className, 'reference-table-unit');
-    assert.equal(cells[0].children[1].textContent, 'МДж/м3 ');
+    assert.equal(cells[0].children[1].textContent, 'МДж/куб.м ');
     assert.equal(cells[1].children[0].textContent, 'pm.кр, ');
     assert.equal(cells[3].children.length, 1);
     assert.equal(cells[6].colSpan, 2);

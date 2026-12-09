@@ -69,19 +69,25 @@ func (a *App) saveExchange(data []byte, extension, filename string) (bool, error
 	if path == "" {
 		return false, nil
 	}
+	appendedExt := false
 	if filepath.Ext(path) == "" {
 		path += "." + extension
+		appendedExt = true
 	}
-	if _, err := os.Stat(path); err == nil {
-		answer, err := runtime.MessageDialog(a.ctx, runtime.MessageDialogOptions{Type: runtime.QuestionDialog, Title: "Замінити файл?", Message: "Файл уже існує. Замінити його?", Buttons: []string{"Так", "Скасувати"}, DefaultButton: "No", CancelButton: "No"})
-		if err != nil {
-			return false, err
+	// Windows SaveFileDialog already prompts before overwriting an existing file;
+	// ask explicitly only when we appended an extension after the dialog returned.
+	if appendedExt {
+		if _, err := os.Stat(path); err == nil {
+			answer, err := runtime.MessageDialog(a.ctx, runtime.MessageDialogOptions{Type: runtime.QuestionDialog, Title: "Замінити файл?", Message: "Файл уже існує. Замінити його?", Buttons: []string{"Так", "Скасувати"}, DefaultButton: "No", CancelButton: "No"})
+			if err != nil {
+				return false, err
+			}
+			if answer != "Yes" && answer != "Так" {
+				return false, nil
+			}
+		} else if !os.IsNotExist(err) {
+			return false, fmt.Errorf("Не вдалося перевірити файл: %w", err)
 		}
-		if answer != "Yes" && answer != "Так" {
-			return false, nil
-		}
-	} else if !os.IsNotExist(err) {
-		return false, fmt.Errorf("Не вдалося перевірити файл: %w", err)
 	}
 	if err := writeExchange(path, data); err != nil {
 		return false, fmt.Errorf("Не вдалося зберегти файл: %w", err)
@@ -108,25 +114,4 @@ func writeExchange(path string, data []byte) error {
 		return err
 	}
 	return os.Rename(file.Name(), path)
-}
-
-func (a *App) OpenSeriesCSV() (*domain.ChartData, error) {
-	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Title: "Відкрити незалежні часові ряди", Filters: []runtime.FileFilter{{DisplayName: "Часові ряди CSV", Pattern: "*.csv"}}})
-	if err != nil || path == "" {
-		return nil, err
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, (8<<20)+1))
-	if err != nil {
-		return nil, err
-	}
-	chart, err := application.ReadSeriesCSV(data)
-	if err != nil {
-		return nil, err
-	}
-	return &chart, nil
 }

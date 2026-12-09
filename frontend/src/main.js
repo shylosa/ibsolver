@@ -2,7 +2,7 @@ import './style.css';
 import {LoadState, SaveConfiguration, SaveSettings, Calculate, CalculateWorkbook, CancelCalculation, ImportConfiguration, ExportConfiguration, ExportCSV, CloseWindow, PreviewExternalImport, CancelExternalImport, SaveExternalImport, OpenExternalResult, DeleteExternalResult, ExportExternalCSV, RenameConfiguration, DeleteConfiguration, DuplicateConfiguration} from '../wailsjs/go/main/App';
 import {TimeSeriesChart} from './chart';
 import {EventsOn} from '../wailsjs/runtime/runtime';
-import {preparationFields, workbookPreparationFields, preparationResultPanel, KT_CUSTOM_VALUE, parsePreparation, parseWorkbookPreparation, parseKTSelection, ktSelectValue, displayPreparation, normalizeLeadingZero} from './preparation.mjs';
+import {preparationFields, allPreparationFields, workbookPreparationFields, preparationResultPanel, KT_CUSTOM_VALUE, parsePreparation, parseWorkbookPreparation, parseKTSelection, ktSelectValue, displayPreparation, normalizeLeadingZero, validateBallisticsForCalculate} from './preparation.mjs';
 import {preparationTables} from './preparation-tables.mjs';
 import {renderPreparationTable} from './preparation-table-view.mjs';
 import {externalMetadata} from './external.mjs';
@@ -38,7 +38,10 @@ document.querySelector('#app').innerHTML = `
             <section class="preparation-column"><h3>Характеристики ствола</h3><div class="preparation-column-fields"></div></section>
             <section class="preparation-column"><h3>Характеристики заряду</h3><div class="preparation-column-fields"></div></section>
             <section class="preparation-column"><h3>Характеристики пороху</h3><div class="preparation-column-fields"></div></section>
-            <section class="preparation-column"><h3>Характеристики запалювача</h3><div class="preparation-column-fields"></div></section>
+            <div class="preparation-column-stack">
+                <section class="preparation-column"><h3>Характеристики запалювача</h3><div class="preparation-column-fields"></div></section>
+                <section class="preparation-column"><h3>Розрахунок маси ствола <span class="column-optional">(необов’язково)</span></h3><div id="barrel-mass-fields" class="preparation-column-fields"></div></section>
+            </div>
         </div>
         </div><div id="oscillator-fields"><div class="numerical-fields">
         <label>Маса m, кг<input id="n-mass" type="number" min="1e-12" step="any" required></label>
@@ -87,7 +90,7 @@ document.querySelector('#app').innerHTML = `
 </section>
 <main id="workspace"><aside id="results"><div class="section-title">Результати <span id="result-kind" class="badge">RK45</span></div>
     <label class="history">Зовнішні результати<select id="external-results" aria-label="Збережені зовнішні результати"></select></label><div class="history-actions"><button id="external-metadata">Метадані</button><button id="external-delete">Видалити…</button></div>
-    <p id="result-state"></p><dl id="summary"></dl><h3 id="statistics-title" hidden>Інтегратор RK45</h3><dl id="statistics" hidden></dl></aside>
+    <p id="result-state"></p><dl id="summary"></dl><ul id="ballistics-warnings" class="preparation-result-warnings" hidden></ul><h3 id="statistics-title" hidden>Інтегратор RK45</h3><dl id="statistics" hidden></dl></aside>
     <div id="splitter" role="separator" aria-label="Ширина результатів" aria-orientation="vertical" aria-valuemin="180" aria-valuemax="480" tabindex="0"></div>
     <section class="chart-workspace">
         <div class="chart-toolbar"><div id="legend" aria-label="Видимі ряди"></div><div class="chart-actions"><button id="import-csv">Імпорт CSV</button><button id="export-csv" disabled>CSV</button></div></div>
@@ -96,7 +99,7 @@ document.querySelector('#app').innerHTML = `
 <dialog id="rename-dialog"><form method="dialog"><h3>Перейменувати конфігурацію</h3><label>Назва<input id="rename-name" maxlength="120" required></label><div class="actions"><button id="rename-confirm" value="save" class="primary">Перейменувати</button><button value="cancel" formnovalidate autofocus>Скасувати</button></div></form></dialog>
 <dialog id="delete-dialog"><form method="dialog"><h3 id="delete-title">Видалити конфігурацію?</h3><div class="actions"><button id="delete-confirm" value="delete" class="danger">Видалити остаточно</button><button value="cancel" formnovalidate autofocus>Скасувати</button></div></form></dialog>
 <dialog id="external-dialog"><h3 id="external-dialog-title"></h3><p>Числові часові ряди з CSV. Фізичний зміст визначає джерело даних.</p><dl id="external-details"></dl><form method="dialog"><label>Назва<input id="external-name" maxlength="120" required></label><div class="actions"><button id="external-confirm" value="save">Зберегти результат</button><button value="cancel" formnovalidate autofocus>Закрити / скасувати</button></div></form></dialog>
-<dialog id="transfer-dialog"><h3>Передати результати на робочий екран</h3><p>Будуть змінені лише перелічені поля підготовчих даних. Інші параметри конфігурації та збережені результати розрахунків не змінюються; основний розрахунок не запускається. Значення в колонці «Нове значення» можна редагувати.</p><table class="transfer-table"><thead><tr><th scope="col">Поле</th><th scope="col">Поточне значення</th><th scope="col">Нове значення</th></tr></thead><tbody id="transfer-rows"></tbody></table><form method="dialog"><button value="transfer" class="primary" autofocus>Передати на робочий екран</button><button value="cancel" formnovalidate>Скасувати</button></form></dialog>
+<dialog id="transfer-dialog"><h3>Передати результати на робочий екран</h3><p>Будуть змінені лише перелічені поля підготовчих даних. Інші параметри конфігурації та збережені результати розрахунків не змінюються; основний розрахунок не запускається. Значення в колонці «Нове значення» можна редагувати.</p><ul id="transfer-warnings" class="preparation-result-warnings" hidden></ul><table class="transfer-table"><thead><tr><th scope="col">Поле</th><th scope="col">Поточне значення</th><th scope="col">Нове значення</th></tr></thead><tbody id="transfer-rows"></tbody></table><form method="dialog"><button value="transfer" class="primary" autofocus>Передати на робочий екран</button><button value="cancel" formnovalidate>Скасувати</button></form></dialog>
 <footer><span id="status" role="status">Відкриття бази даних…</span><span>SQLite · локальне збереження</span></footer>`;
 
 const $ = id => document.getElementById(id);
@@ -109,7 +112,7 @@ const preparationGroups = {
 };
 let fieldHelpItems = [];
 let resultHelpItems = [];
-for (const field of preparationFields) {
+for (const field of allPreparationFields) {
     const {key, technicalId, label, unit, description, options} = field;
     const element = document.createElement('div');
     element.className = 'preparation-field';
@@ -209,7 +212,11 @@ for (const field of preparationFields) {
     message.id = `p-${key}-message`;
     message.className = 'field-message';
     element.append(heading, controls, message);
-    document.querySelectorAll('#preparation-main .preparation-column-fields')[preparationGroups[key]].append(element);
+    const groupIndex = preparationGroups[key];
+    const targetContainer = groupIndex !== undefined
+        ? document.querySelectorAll('#preparation-main .preparation-column-fields')[groupIndex]
+        : $('barrel-mass-fields');
+    targetContainer.append(element);
     document.body.append(helpPopup);
     fieldHelpItems.push({button: helpButton, popup: helpPopup});
 }
@@ -387,7 +394,7 @@ function readConfiguration() {
     if (mode === 'preparation') {
         if (!preparationScreen) {
             const values = {}, inputFormats = {}, errors = [];
-            for (const {key} of preparationFields) {
+            for (const {key} of allPreparationFields) {
                 try {
                     values[key] = readPreparationField(key);
                     inputFormats[key] = preparationInputFormat(key, values[key]);
@@ -505,7 +512,7 @@ function resultState(stale = state.stale) {
     if (state.run && state.run.mode !== state.active.mode) {
         return `Збережений запуск іншого режиму: ${state.run.mode}, №${state.run.id}, ${new Date(state.run.createdAt).toLocaleString('uk-UA')}. Виберіть відповідний режим для перегляду.`;
     }
-    return state.run ? (stale ? 'Попередній запуск · параметри змінено' : state.run.summary.kind === 'BALLISTICS' ? 'Збережений балістичний розрахунок' : state.run.summary.kind === 'NUMERICAL' ? 'Збережений чисельний результат' : state.run.summary.kind === 'WORKBOOK' ? 'Збережений підготовчий розрахунок' : 'Збережені демонстраційні дані') : 'Результатів ще немає';
+    return state.run ? (stale ? 'Попередній запуск · параметри змінено' : state.run.summary.kind === 'BALLISTICS' ? 'Збережений балістичний розрахунок' : state.run.summary.kind === 'NUMERICAL' ? 'Збережений чисельний результат' : 'Збережений підготовчий розрахунок') : 'Результатів ще немає';
 }
 // Workbook runs carry no chart; every result section renders as a bordered
 // column card, with the transfer block F72:F74 first. Hovering a whole result
@@ -560,6 +567,21 @@ function updateTransferAvailability() {
     transferButton.disabled = !matches;
     transferButton.title = matches ? '' : 'Доступно, коли показаний результат відповідає поточним значенням семи полів підготовчих даних.';
 }
+function setTermText(element, text) {
+    const comma = text.lastIndexOf(', ');
+    if (comma === -1) {
+        element.textContent = text;
+        return;
+    }
+    const spaceBefore = text.lastIndexOf(' ', comma - 1);
+    const splitAt = spaceBefore === -1 ? 0 : spaceBefore + 1;
+    element.replaceChildren();
+    if (splitAt > 0) element.append(document.createTextNode(text.slice(0, splitAt)));
+    const unitSpan = document.createElement('span');
+    unitSpan.className = 'unit-nowrap';
+    unitSpan.textContent = text.slice(splitAt);
+    element.append(unitSpan);
+}
 function renderWorkbookResults(run) {
     const workbook = run?.summary?.kind === 'WORKBOOK' ? run.summary.workbook : null;
     const empty = $('preparation-result-state');
@@ -576,7 +598,7 @@ function renderWorkbookResults(run) {
             const row = document.createElement('div');
             row.className = 'preparation-result-row';
             const dt = document.createElement('dt'), dd = document.createElement('dd');
-            dt.textContent = term;
+            setTermText(dt, term);
             dd.textContent = value;
             row.append(dt, dd);
             if (help) attachResultHelp(row, term, help);
@@ -618,7 +640,7 @@ function display(next) {
     for (const [group, prefix] of [['model', 'n-'], ['solver', 's-']]) {
         for (const [key, value] of Object.entries(state.active.parameters.oscillator?.[group] || {})) $(prefix + key).value = value;
     }
-    for (const {key} of preparationFields) {
+    for (const {key} of allPreparationFields) {
         const preparation = state.active.parameters.preparation;
         const value = preparation?.[key];
         const inputFormat = preparation?.inputFormats?.[key];
@@ -643,6 +665,8 @@ function display(next) {
     const workbook = run?.summary.kind === 'WORKBOOK';
     $('result-kind').textContent = state.active.mode === 'preparation' ? (workbook ? 'КНИГА' : ballistics ? 'БАЛІСТИКА' : 'ДАНІ') : 'RK45';
     $('summary').replaceChildren();
+    $('ballistics-warnings').replaceChildren();
+    $('ballistics-warnings').hidden = true;
     $('statistics').replaceChildren();
     $('statistics').hidden = $('statistics-title').hidden = !numerical;
     if (run) {
@@ -672,19 +696,28 @@ function display(next) {
                 ['Час руху снаряда td, мс', b.muzzleTime != null ? (b.muzzleTime * 1000).toFixed(2) : '—'],
                 ['Шлях снаряда Ld, м', b.barrelTravel != null ? b.barrelTravel.toFixed(3) : '—'],
                 ['Маса заряду ω, кг', b.chargeMass != null ? b.chargeMass.toFixed(4) : '—'],
-                ['Обʼєм камори W₀, см³', b.chamberVolume != null ? (b.chamberVolume * 1e6).toFixed(3) : '—'],
+                ['Обʼєм камори W₀, куб.см', b.chamberVolume != null ? (b.chamberVolume * 1e6).toFixed(3) : '—'],
                 ['Положення кінця горіння ηk', b.burntFraction != null ? b.burntFraction.toFixed(3) : '—'],
-                ['Розрахункова маса ствола, кг', b.barrelMass != null ? b.barrelMass.toFixed(1) : '—'],
+                ['Маса ствола, кг', b.barrelMass != null ? b.barrelMass.toFixed(1) : '—'],
                 ['Тиск у дульному зрізі Pd, МПа', b.muzzlePressure != null ? b.muzzlePressure.toFixed(1) : '—'],
                 ['Час макс. тиску TPmax, мс', b.maxPressureTime != null ? (b.maxPressureTime * 1000).toFixed(2) : '—'],
-                ['Щільність заряджання Δ, кг/м³', b.chargeDensity != null ? b.chargeDensity.toFixed(1) : '—'],
+                ['Щільність Δ, кг/куб.м', b.chargeDensity != null ? b.chargeDensity.toFixed(1) : '—'],
                 ['Довжина камори Lkan, мм', b.chamberLength != null ? (b.chamberLength * 1000).toFixed(2) : '—'],
                 ['Шлях снаряда при Pm (Lm), мм', b.peakTravel != null ? (b.peakTravel * 1000).toFixed(2) : '—'],
                 ['Число обʼємів розширення Λд', b.expansionRatio != null ? b.expansionRatio.toFixed(2) : '—'],
-                ['Коеф. використання заряду Kisp, МДж/кг', b.kisp != null ? b.kisp.toFixed(3) : '—'],
+                ['Коеф. викор. Kisp, МДж/кг', b.kisp != null ? b.kisp.toFixed(3) : '—'],
                 ['Коеф. заряджання Kzar', b.kzar != null ? b.kzar.toFixed(3) : '—'],
                 ['Відхилення Vd від заданого dv, %', b.velocityDeviation != null ? b.velocityDeviation.toFixed(2) : '—'],
             );
+            if (b.heatLossPercent != null) rows.push(['Теплові втрати Qpot, %', b.heatLossPercent.toFixed(2)]);
+            if (b.finalPsi != null && b.finalPsi < 0.9999) rows.push(['Кінцева частка згорілого Ψд', b.finalPsi.toFixed(4)]);
+            const ballisticsWarnings = b.warnings ?? [];
+            $('ballistics-warnings').replaceChildren(...ballisticsWarnings.map(message => {
+                const item = document.createElement('li');
+                item.textContent = message;
+                return item;
+            }));
+            $('ballistics-warnings').hidden = ballisticsWarnings.length === 0;
         } else if (numerical) {
             const n = run.summary.numerical, snapshot = run.snapshot.oscillator;
             rows.push(
@@ -704,7 +737,7 @@ function display(next) {
         }
         for (const [key, value] of rows) {
             const term = document.createElement('dt'), description = document.createElement('dd');
-            term.textContent = key;
+            setTermText(term, key);
             description.textContent = value;
             (['Кроки / відхилено', 'Обчислень RHS', 'Допуски абс. / відн.'].includes(key) ? $('statistics') : $('summary')).append(term, description);
         }
@@ -758,6 +791,7 @@ async function flushForTransition() {
     catch (error) {
         status(errorMessage(error), true);
         const dialog = $('discard-dialog');
+        dialog.returnValue = 'cancel';
         const choice = new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue), {once: true}));
         dialog.showModal();
         if (await choice !== 'discard') throw error;
@@ -772,8 +806,14 @@ function markDirty(field) {
         let changed = true;
         try {
             const mode = state.active.mode;
-            const key = preparationScreen ? 'preparationWorkbook' : mode;
-            changed = JSON.stringify(readConfiguration().parameters[key]) !== JSON.stringify(state.run.snapshot[key]);
+            const isWorkbookRun = state.run.resultVersion === 'workbook-v1';
+            const key = isWorkbookRun ? 'preparationWorkbook' : mode;
+            const stripFormats = obj => {
+                if (!obj || typeof obj !== 'object') return obj;
+                const {inputFormats: _ignored, ...rest} = obj;
+                return rest;
+            };
+            changed = JSON.stringify(stripFormats(readConfiguration().parameters[key])) !== JSON.stringify(stripFormats(state.run.snapshot[key]));
         } catch {}
         $('result-state').textContent = changed ? 'Попередній запуск · параметри редагуються' : resultState(false);
         $('result-state').classList.toggle('stale', changed);
@@ -817,12 +857,12 @@ for (const field of document.querySelectorAll('.parameters input, #preparation-s
         const workbookKey = field.dataset.preparationWorkbookKey;
         if (workbookKey) { try { readWorkbookPreparationField(workbookKey); } catch {} }
         const preparationKey = field.dataset.preparationKey || (field.id.startsWith('p-') ? field.id.slice(2) : null);
-        if (preparationKey && preparationFields.some(item => item.key === preparationKey)) { try { readPreparationField(preparationKey); } catch {} }
+        if (preparationKey && allPreparationFields.some(item => item.key === preparationKey)) { try { readPreparationField(preparationKey); } catch {} }
         else if (field.type === 'number') validNumber(field, field.valueAsNumber);
         delayedSave.schedule();
     });
 }
-for (const {key} of preparationFields) {
+for (const {key} of allPreparationFields) {
     $('p-' + key).addEventListener('blur', () => { try { readPreparationField(key); } catch {} });
     $('p-' + key).addEventListener('change', event => {
         if (key === 'kt') $('p-kt-custom').hidden = event.currentTarget.value !== KT_CUSTOM_VALUE;
@@ -898,6 +938,7 @@ $('rename').addEventListener('click', () => operation(async () => {
     await flushForTransition();
     $('rename-name').value = state.active.name;
     const dialog = $('rename-dialog');
+    dialog.returnValue = 'cancel';
     const choice = new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue), {once: true}));
     dialog.showModal();
     if (await choice !== 'save') return;
@@ -910,15 +951,36 @@ $('delete').addEventListener('click', () => operation(async () => {
     await flushForTransition();
     $('delete-title').textContent = `Видалити конфігурацію «${state.active.name}»?`;
     const dialog = $('delete-dialog');
+    dialog.returnValue = 'cancel';
     const choice = new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue), {once: true}));
     dialog.showModal();
     if (await choice !== 'delete') return;
     display(await DeleteConfiguration(state.active.id));
     status('Конфігурацію та всі її результати видалено.');
 }));
+function highlightBallisticsErrors(errors) {
+    for (const item of errors) {
+        const control = $('p-' + item.key);
+        const field = item.key === 'kt' && control.value === KT_CUSTOM_VALUE ? $('p-kt-custom') : control;
+        const message = $('p-' + item.key + '-message');
+        field.setAttribute('aria-invalid', 'true');
+        if (message) {
+            message.textContent = item.message;
+            message.classList.add('error');
+        }
+    }
+}
 async function runCalculate() {
     if (dirty) await save();
     const isPrep = state.active.mode === 'preparation';
+    if (isPrep) {
+        const errors = validateBallisticsForCalculate(state.active.parameters.preparation);
+        if (errors.length) {
+            highlightBallisticsErrors(errors);
+            const codes = errors.map(item => item.technicalId).join(', ');
+            throw new Error(`Заповніть або виправте параметри балістики: ${codes}`);
+        }
+    }
     status(isPrep ? 'Виконується балістичний розрахунок…' : 'Виконується чисельне інтегрування RK45…');
     $('calculate').textContent = 'Обчислення…';
     $('cancel').disabled = false;
@@ -989,6 +1051,14 @@ async function runWorkbookTransfer() {
         tr.append(field, currentCell, next);
         return tr;
     }));
+    const warningsList = run?.summary?.workbook?.warnings ?? [];
+    const warningsEl = $('transfer-warnings');
+    warningsEl.replaceChildren(...warningsList.map(message => {
+        const item = document.createElement('li');
+        item.textContent = message;
+        return item;
+    }));
+    warningsEl.hidden = warningsList.length === 0;
     pendingTransferRows = rows;
     pendingTransferValues = null;
     const dialog = $('transfer-dialog');
@@ -1014,6 +1084,12 @@ async function runWorkbookTransfer() {
 // it closed with returnValue "transfer" and the parsed values are applied.
 $('transfer-dialog').querySelector('form').addEventListener('submit', event => {
     event.preventDefault();
+    if (event.submitter?.value === 'cancel') {
+        pendingTransferRows = null;
+        pendingTransferValues = null;
+        $('transfer-dialog').close('cancel');
+        return;
+    }
     const rows = pendingTransferRows ?? [];
     const texts = rows.map(row => $(`transfer-new-${row.key}`)?.value ?? '');
     let parsed;
@@ -1150,10 +1226,24 @@ operation(async () => {
     }
 });
 
-EventsOn('close-request', () => operation(async () => {
-    await flushForTransition();
-    await CloseWindow();
-}));
+let closing = false;
+EventsOn('close-request', async () => {
+    if (closing) return;
+    closing = true;
+    try {
+        if (busy) {
+            try { await CancelCalculation(); } catch {}
+            await CloseWindow();
+            return;
+        }
+        delayedSave.flush();
+        await draftQueue;
+        await flushForTransition();
+        await CloseWindow();
+    } catch {
+        closing = false;
+    }
+});
 
 function renderHistory() {
     $('external-results').replaceChildren(new Option('— Збережений запуск IBSolver —', ''),
@@ -1168,6 +1258,8 @@ function showExternal(result) {
     $('result-state').textContent = 'Збережений зовнішній результат · не обчислено IBSolver';
     $('result-state').classList.remove('stale');
     $('statistics').hidden = $('statistics-title').hidden = true;
+    $('ballistics-warnings').replaceChildren();
+    $('ballistics-warnings').hidden = true;
     renderWorkbookResults(null);
     fillMetadata($('summary'), [['Назва', result.name], ...externalMetadata(result)]);
 }

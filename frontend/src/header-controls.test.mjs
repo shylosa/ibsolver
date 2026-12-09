@@ -91,3 +91,8 @@ test('every workspace input carries a parameter-name badge inside the field', ()
     assert.match(style, /\.field-with-unit \{[^}]*position: relative;/);
     assert.match(style, /\.field-input-wrap \{[^}]*position: relative;/);
 });
+
+test('barrel-mass block is stacked in the fifth column below igniter characteristics', () => {
+    assert.match(main, /<div class="preparation-column-stack">[\s\S]*?<h3>Характеристики запалювача<\/h3>[\s\S]*?<h3>Розрахунок маси ствола[\s\S]*?id="barrel-mass-fields"[\s\S]*?<\/div>/);
+    assert.match(style, /\.preparation-column-stack \{[^}]*display: flex;[^}]*flex-direction: column;/);
+});

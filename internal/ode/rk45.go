@@ -90,6 +90,63 @@ var tableau = [7][6]float64{
 }
 var difference = [...]float64{71.0 / 57600, 0, -71.0 / 16695, 71.0 / 1920, -17253.0 / 339200, 22.0 / 525, -1.0 / 40}
 
+// Step evaluates a single Dormand-Prince 5(4) trial step of size h starting at
+// (t, y). On success yNext holds the fifth-order candidate state and errEst
+// (when non-nil) holds the embedded local error estimate (5th minus 4th order).
+// All slices must share length len(y) > 0, and yNext must not alias y.
+func Step(rhs RHS, t, h float64, y, yNext, errEst []float64) error {
+	n := len(y)
+	if rhs == nil || n == 0 || len(yNext) != n || (errEst != nil && len(errEst) != n) {
+		return &Error{Kind: InvalidInput, Time: t, Message: "valid RHS and matching non-empty state slices are required"}
+	}
+	if !finite(t) || !finite(h) || h <= 0 {
+		return &Error{Kind: InvalidInput, Time: t, Message: "time must be finite and step must be positive finite"}
+	}
+	var k [7][]float64
+	for i := range k {
+		k[i] = make([]float64, n)
+	}
+	end := t + h
+	for stage := range k {
+		for i := range y {
+			sum := 0.0
+			for j := 0; j < stage; j++ {
+				sum += tableau[stage][j] * k[j][i]
+			}
+			yNext[i] = y[i] + h*sum
+			if !finite(yNext[i]) {
+				return &Error{Kind: NonFinite, Time: t, Message: "non-finite stage state"}
+			}
+			k[stage][i] = math.NaN()
+		}
+		stageTime := t + nodes[stage]*h
+		if nodes[stage] == 1 {
+			stageTime = end
+		}
+		if err := rhs(stageTime, yNext, k[stage]); err != nil {
+			return &Error{Kind: ModelError, Time: stageTime, Message: err.Error(), Cause: err}
+		}
+		for _, v := range k[stage] {
+			if !finite(v) {
+				return &Error{Kind: NonFinite, Time: stageTime, Message: "RHS must write finite derivatives"}
+			}
+		}
+	}
+	if errEst != nil {
+		for i := range y {
+			estimate := 0.0
+			for j := range k {
+				estimate += difference[j] * k[j][i]
+			}
+			errEst[i] = h * estimate
+			if !finite(errEst[i]) {
+				return &Error{Kind: NonFinite, Time: t, Message: "non-finite error estimate"}
+			}
+		}
+	}
+	return nil
+}
+
 // Integrate returns states at strictly increasing output times, starting at times[0].
 // Each output boundary is reached by an actual RK step, without interpolation.
 // MinStep bounds adaptive steps; a shorter step may land exactly on an output time,

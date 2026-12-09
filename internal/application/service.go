@@ -13,6 +13,7 @@ import (
 
 type Service struct {
 	mu              sync.Mutex
+	wg              sync.WaitGroup
 	store           *sqlite.Store
 	cancel          context.CancelFunc
 	pendingExternal *domain.ExternalResult
@@ -65,9 +66,10 @@ func (s *Service) Calculate(ctx context.Context, configurationID int64) (domain.
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	s.cancel = cancel
+	s.wg.Add(1)
 	activeParams := state.Active.Parameters
 	s.mu.Unlock()
-	defer func() { cancel(); s.mu.Lock(); s.cancel = nil; s.mu.Unlock() }()
+	defer func() { cancel(); s.mu.Lock(); s.cancel = nil; s.mu.Unlock(); s.wg.Done() }()
 
 	var run domain.Run
 	if mode == domain.ModeOscillator {
@@ -132,9 +134,10 @@ func (s *Service) CalculateWorkbook(ctx context.Context, configurationID int64) 
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	s.cancel = cancel
+	s.wg.Add(1)
 	snapshot := state.Active.Parameters
 	s.mu.Unlock()
-	defer func() { cancel(); s.mu.Lock(); s.cancel = nil; s.mu.Unlock() }()
+	defer func() { cancel(); s.mu.Lock(); s.cancel = nil; s.mu.Unlock(); s.wg.Done() }()
 
 	result, err := prepcalc.Calculate(inputs, prepcalc.DefaultTable1())
 	if err != nil {
@@ -172,6 +175,13 @@ func (s *Service) CancelCalculation() {
 	if s.cancel != nil {
 		s.cancel()
 	}
+}
+
+// Shutdown cancels any in-flight calculation and waits for it to finish
+// before the caller closes the underlying SQLite store.
+func (s *Service) Shutdown() {
+	s.CancelCalculation()
+	s.wg.Wait()
 }
 
 func (s *Service) Load() (domain.State, error) {

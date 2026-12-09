@@ -7,7 +7,7 @@ import {displayPreparation, parsePreparation} from './preparation.mjs';
 // The kernel returns W0 in m³, pm in MPa and LS in meters; the pmax editor
 // field is also labeled MPa but stores pascals, hence the ×1e6 conversion.
 export const workbookTransferTargets = [
-    {key: 'w0', technicalId: 'W0', label: 'Геометричний обʼєм камори', unit: 'м³', stored: transfer => transfer.w0},
+    {key: 'w0', technicalId: 'W0', label: 'Геометричний обʼєм камори', unit: 'куб.м', stored: transfer => transfer.w0},
     {key: 'pmax', technicalId: 'PMAX', label: 'Максимальний тиск у стволі', unit: 'МПа', stored: transfer => transfer.pm * 1e6},
     {key: 'lc', technicalId: 'LS', label: 'Загальна довжина ствола', unit: 'м', stored: transfer => transfer.ls},
 ];

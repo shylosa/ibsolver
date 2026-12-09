@@ -31,6 +31,13 @@ type PreparationInputs struct {
 	Tvos         *float64          `json:"tvos"`
 	Lc           *float64          `json:"lc"`
 	Af           *float64          `json:"af"`
+	// Optional barrel-mass strength parameters (Lame estimation; BAS line 108).
+	// Absent (nil) means barrel mass is not estimated; no hidden defaults apply.
+	SigmaE       *float64          `json:"sigmaE,omitempty"`
+	Nk           *float64          `json:"nk,omitempty"`
+	Nc           *float64          `json:"nc,omitempty"`
+	Nd           *float64          `json:"nd,omitempty"`
+	Ksogl        *float64          `json:"ksogl,omitempty"`
 	InputFormats map[string]string `json:"inputFormats,omitempty"`
 }
 
@@ -71,7 +78,7 @@ func (p PreparationInputs) Validate() error {
 		p.Pmax, p.Vd, p.D, p.Q, p.Ns, p.Hi, p.Pfor,
 		p.Kt, p.Tn, p.Omega, p.W0, p.Ro, p.Tg15,
 		p.Ku1, p.F1, p.U15, p.Svod, p.Pvos, p.Tvos, p.Lc,
-		p.Af,
+		p.Af, p.SigmaE, p.Nk, p.Nc, p.Nd, p.Ksogl,
 	} {
 		if n != nil && (math.IsNaN(*n) || math.IsInf(*n, 0)) {
 			return fmt.Errorf("Підготовчі дані мають бути скінченними числами")
@@ -83,7 +90,8 @@ func (p PreparationInputs) Validate() error {
 	for key, format := range p.InputFormats {
 		switch key {
 		case "pmax", "vd", "d", "q", "ns", "hi", "af", "pfor", "kt", "tn", "forma",
-			"omega", "w0", "ro", "tg15", "ku1", "f1", "u15", "svod", "pvos", "tvos", "lc":
+			"omega", "w0", "ro", "tg15", "ku1", "f1", "u15", "svod", "pvos", "tvos", "lc",
+			"sigmaE", "nk", "nc", "nd", "ksogl":
 		default:
 			return fmt.Errorf("Невідомий формат поля підготовчих даних: %s", key)
 		}
@@ -120,7 +128,8 @@ func (p PreparationInputs) Equal(other PreparationInputs) bool {
 		eq(p.W0, other.W0) && eq(p.Ro, other.Ro) && eq(p.Tg15, other.Tg15) &&
 		eq(p.Ku1, other.Ku1) && eq(p.F1, other.F1) && eq(p.U15, other.U15) &&
 		eq(p.Svod, other.Svod) && eq(p.Pvos, other.Pvos) && eq(p.Tvos, other.Tvos) &&
-		eq(p.Lc, other.Lc) && eq(p.Af, other.Af)
+		eq(p.Lc, other.Lc) && eq(p.Af, other.Af) && eq(p.SigmaE, other.SigmaE) &&
+		eq(p.Nk, other.Nk) && eq(p.Nc, other.Nc) && eq(p.Nd, other.Nd) && eq(p.Ksogl, other.Ksogl)
 }
 
 func NewPreparationParameters() Parameters {

@@ -5,38 +5,38 @@
 ### Реалізовано (на основі аналізу коду та git-історії)
 
 #### Ядро та інфраструктура
-- [x] **Project Bootstrap** — Wails v2 scaffold, Go module `ibsolver`, Vite + Vanilla JS frontend
-- [x] **Domain layer** — типи `Configuration`, `Run`, `State`, `Settings`, `ChartData`, `Series`, `Parameters`; методи `Validate()` на всіх ключових типах
-- [x] **SQLite storage** — `modernc.org/sqlite` (CGO-free), міграції v1→v3 через `PRAGMA user_version`, транзакційний запис, gzip-стискання серій
+- [x] **Project Bootstrap** — Wails v2 scaffold, Go module `ibsolver`, Vite + Vanilla JS frontend, версіонування `Version = "1.1"`
+- [x] **Domain layer** — типи `Configuration`, `Run`, `State`, `Settings`, `ChartData`, `Series`, `Parameters`, `PreparationInputs` (22 + 5 опц. полів), `PreparationWorkbookInputs` (7 полів); методи `Validate()` на всіх ключових типах
+- [x] **SQLite storage** — `modernc.org/sqlite` (CGO-free), міграції v1→v4 через `PRAGMA user_version`, транзакційний запис, gzip-стискання серій (ліміт 20 МіБ)
 - [x] **Portable-зберігання** — IBSolver використовує виключно portable-режим: база `ibsolver.db` завжди розташована поруч із виконуваним файлом (`os.Executable()` + `filepath.Dir()`). За її відсутності створюється нова база в тому самому каталозі; за неможливості запису — явна помилка зі шляхом. Альтернативні місця зберігання (`%APPDATA%`, `%LOCALAPPDATA%`, домашній каталог, робочий каталог процесу) не підтримуються, fallback-ів немає
-- [x] **Application service** — `Service` з `sync.Mutex`, snapshot-ізоляція розрахунку, `context.CancelFunc` для переривання
-- [x] **Wails bridge** — тонкий `app.go`, `beforeClose` guard для незбережених чернеток
+- [x] **Application service** — `Service` з `sync.Mutex`, `sync.WaitGroup` (`Shutdown()`), snapshot-ізоляція розрахунку, `context.CancelFunc` для переривання
+- [x] **Wails bridge** — тонкий `app.go`, `beforeClose` guard для незбережених чернеток і безпечне закриття під час розрахунку
 
 #### Режими розрахунку
-- [x] **ODE solver** — Dormand-Prince RK45 5(4), адаптивний крок, `context.Context` cancellation, типізовані помилки (`ode.Error`)
-- [x] **Oscillator mode** — m·x″+c·x′+k·x=0, 6 серій (x, v, a, Ek, Ep, E), аналітична верифікація тестами
-- [x] **Demo mode** — 6 математичних кривих для перевірки інтерфейсу
-- [x] **Ballistics mode (preparation)** — OZVB-3A/Slukhotsky IVP, 6 серій (P, T, V, L, PSI, G); підготовчі дані (7 полів: d, q, vd, lc, ns, f1, af)
+- [x] **ODE solver** — Dormand-Prince RK45 5(4) (`Integrate` та `Step`), адаптивний крок, `context.Context` cancellation, типізовані помилки (`ode.Error`)
+- [x] **Ballistics mode (`preparation`)** — OZVB-3A / 2А65 / DIPLOM на адаптивному RK45 із точною локалізацією подій (`P=Pfor`, `e=svod` для `FORMA=7`, `e=ek`, `L=ld`, пік тиску), 6 серій (`P`, `T`, `V`, `L`, `Ψ`, `G`) + 2 допоміжні (`E`, `Z`), опціональний розрахунок маси ствола (`SIGMAE`, `NK`, `NC`, `ND`, `KSOGL`) за фактичним `lMax`, без тихих дефолтів
+- [x] **Workbook preparation (`prepcalc`)** — екран «Підготовчі дані» (7 полів `Диплом.xls`, довідкові таблиці Слухоцького, передача блоку `W0`, `pm`, `LS` на робочий екран із редагуванням і попередженнями)
+- [x] **Oscillator mode (`oscillator`)** — m·x″+c·x′+k·x=0, 6 серій (`x`, `v`, `a`, `Ek`, `Ep`, `E`), аналітична верифікація тестами
 
 #### UI та UX
-- [x] **Canvas chart** — `TimeSeriesChart`, zoom/pan колесом і перетягуванням, подвійний клік — повний діапазон, cursor з вихідними значеннями
+- [x] **Canvas chart** — `TimeSeriesChart`, pan перетягуванням, подвійний клік — повний діапазон, вісь Y у `% від max`, дробовий крок осі X для пострілів < 1 мс, cursor з вихідними значеннями
 - [x] **Легенда** — видимість і масштаб (0,1…10) кожної серії; нормалізація `y / Reference × scale`
 - [x] **Autosave** — debounce 450 мс, `draftQueue` для серіалізації, `revision` для відхилення застарілих відповідей
-- [x] **Перемикання конфігурацій** — зберігає всі три блоки параметрів (preparation, oscillator, demo) незалежно
+- [x] **Керування конфігураціями** — «Нова», «Дублювати», «Перейменувати», «Видалити…», «Відновити з БД»; зберігає параметри режимів незалежно
 - [x] **Регульований розділювач** — ширина панелі результатів 180–480 px, зберігається глобально
-- [x] **Темна тема, українська мова** — повністю україномовний UI, темний фон (#131922)
+- [x] **Темна тема, українська мова** — повністю україномовний UI, темний фон (`#131922`)
 
 #### Обмін даними
-- [x] **JSON import/export** — формат `ibsolver-configuration` v1/v2, перевірка всіх блоків, ліміт 1 MiB
-- [x] **CSV export** — всі серії останнього збереженого запуску з одиницями та `float64` точністю
-- [x] **CSV import (зовнішні результати)** — UTF-8, кома, 1–6 серій, 2–20 000 точок, до 8 MiB; SHA-256 checksum; незмінна таблиця SQLite v3
+- [x] **JSON import/export** — формат `ibsolver-configuration` v1/v2, перевірка всіх блоків і `binary64` underflow для всіх 27 полів `preparation`, ліміт 1 МіБ
+- [x] **CSV export** — BAS-сумісний експорт балістики (`t_ms,P_Pa,T_K,E_mm,Z,PSI,V_m_s,L_m,G_kg_s`) та експорт осцилятора з `float64` точністю
+- [x] **CSV import (зовнішні результати)** — UTF-8, кома, нейтральні CSV (`time [s]`, `Час [с]`, `t [ms]`) та балістичні `t_ms` (round-trip власного експорту й `2A65.CSV`), 2–20 000 точок, до 8 МіБ; SHA-256 checksum; незмінна таблиця SQLite
 
 #### Тести
-- [x] **Go**: `go test ./...` — 6 пакетів (domain, ode, chartdata, application, storage/sqlite, root)
-  - Аналітичні розвʼязки з верифікацією похибок (rtol=1e-9: max |err_x| ≈ 3.3e-9 м)
-  - Фізичні інваріанти осцилятора (баланс сил, збереження енергії)
-  - SQLite міграції v1→v2→v3, відкат невдалого запису, незмінність знімків
-- [x] **Frontend**: `npm test` — `src/*.test.mjs` (нормалізація Chart, parserPreparation, debounce)
+- [x] **Go**: `go test ./...` — 7 пакетів (`domain`, `ode`, `prepcalc`, `chartdata`, `application`, `storage/sqlite`, root)
+  - Аналітичні розв’язки RK45 та збіжність `ode.Step`
+  - Балістика: 2А65, РПК-74 (DIPLOM), `OZVB_3s` (швидкий порох), усі 7 форм зерна (`FORMA=1..7`), `Qstv`, валідація без тихих дефолтів
+  - SQLite міграції v1→v4, portable-зберігання, відкат невдалого запису, незмінність знімків
+- [x] **Frontend**: `npm test` — `src/*.test.mjs` (Chart, `preparation`, `workbook-results`, `workbook-transfer`, `header-controls`, `debounce`, `external`, таблиці)
 
 ---
 
@@ -59,6 +59,14 @@
 
 | Дата | Коміт/Етап | Опис | Тести |
 |------|-----------|------|-------|
+| 2026-12-09 | — | Піднято версію програми до `1.1` у `version.go` (заголовок вікна «IBSolver 1.1»); оновлено `AGENTS.md` і `ROADMAP.md` | `go test ./...` ✅, `go vet ./...` ✅, `wails build -trimpath` ✅ |
+| 2026-12-09 | — | Виправлено перенос і розрив одиниць вимірювання в панелі результатів (`main.js`, `style.css`): додано `setTermText` із `.unit-nowrap` (`white-space: nowrap`) для нерозривного відображення одиниць вимірювання разом із символом перед комою та скорочено найдовші підписи (`Щільність Δ, кг/куб.м`, `Коеф. викор. Kisp, МДж/кг`, `Маса ствола, кг`), щоб рядки вміщалися без переносу | `npm test` (50/50) ✅, `npm run build` ✅, `wails build -trimpath` ✅ |
+| 2026-12-09 | — | Додано компактні орієнтовні діапазони значень (із дефісами, за Таблицями 1-3 і першоджерелами) у підказки `ⓘ` полів робочого екрана (`PMAX`, `VDZ`, `NS`, `HI`, `AFI`, `PFOR`, `KT`, `TN`, `FORMA`, `RO`, `TG15`, `KU1`, `F15`, `U15`, `SVOD`, `PVOS`, `TVOS`, `LS`) та екрана «Підготовчі дані» (`ns`, `f1`, `af`) у `preparation.mjs` | `npm test` (50/50) ✅, `npm run build` ✅, `wails build -trimpath` ✅ |
+| 2026-12-09 | — | Уточнено підпис `SIGMAE` («Межа пружності сталі») та додано орієнтовні приклади значень (артилерія / стрілецька зброя) у підказки `ⓘ` п’яти полів блоку «Розрахунок маси ствола» (`preparation.mjs`) | `npm test` (50/50) ✅, `npm run build` ✅, `wails build -trimpath` ✅ |
+| 2026-12-09 | — | Замінено позначення одиниць вимірювання `м³`/`м3` → `куб.м`, `м²` → `кв.м`, `см³` → `куб.см` в інтерфейсі, довідкових таблицях, діалозі передачі та повідомленнях про помилки (`preparation.mjs`, `main.js`, `workbook-results.mjs`, `workbook-transfer.mjs`, `preparation-tables.mjs`, `ballistics.go`, `table1.go`) для кращої читабельності | `npm test` (50/50) ✅, `npm run build` ✅, `go test ./...` ✅, `wails build -trimpath` ✅ |
+| 2026-12-09 | — | Блок «Розрахунок маси ствола (необов’язково)» (`SIGMAE`, `NK`, `NC`, `ND`, `KSOGL`) перенесено з нижньої згортаної секції у п’яту колонку сітки `.preparation-grid` прямо під «Характеристики запалювача» (`.preparation-column-stack`, два відкритих блоки один над одним — 2 + 5 = 7 полів); додано статичний тест у `header-controls.test.mjs`, оновлено `README.md` | `npm test` (50/50) ✅, `npm run build` ✅, `go test ./...` ✅, `wails build -trimpath` ✅ |
+| 2026-12-09 | — | **Виправлення блоку P2 + P3 за результатами аудиту.** (1) Підсвічування незаповнених/некоректних полів балістики при натисканні «Розрахувати» (`validateBallisticsForCalculate` у `preparation.mjs`, `highlightBallisticsErrors` у `main.js` — без жодних тихих підстановок; автоматичне розкриття опціональної секції маси ствола при частковому заповненні). (2) Сумісність CSV-експорту й імпорту: `ReadSeriesCSV` (`internal/application/exchange.go`) тепер читає експортований 9-колонковий балістичний CSV (`t_ms,P_Pa,T_K,E_mm,Z,PSI,V_m_s,L_m,G_kg_s`) та історичні файли BAS (`2A65.CSV`) із дедуплікацією повторюваних заокруглених `t_ms` та мапінгом у 6 основних серій (`P` у МПа). (3) Надійність і життєвий цикл: `Service.Shutdown()` (`sync.WaitGroup`) у `service.go` + `app.go` усуває race при закритті SQLite під час розрахунку; `close-request` у `main.js` тепер коректно скасовує активний розрахунок і закриває вікно замість ігнорування `X` при `busy`; видалено мертвий `OpenSeriesCSV` і подвійний запит перезапису на Windows у `exchange.go`; прибрано невикористаний SQL-підзапит `version` і додано захист від відсутнього `app_settings` у `store.go`; посилено `prepcalc` (`Af > 0`, валідація `Transfer.*` та дзеркальних полів). (4) Графік і UX: дробові поділки осі X (`xTickStepMs`) для пострілів < 1 мс і точна ширина pan (`width - 90`) у `chart.js`; вивід попереджень книги (`#transfer-warnings`, вкл. аномалію `I51`) у діалозі передачі; точне порівняння `stale` без `inputFormats` у `main.js`. (5) Документація й гігієна: актуалізовано `README.md`, `AGENTS.md`, верхній розділ `ROADMAP.md`, прибрано сміттєві файли `debug.log` і `goibsolver.cache...db` | `go test -count=1 ./...` (7 пакетів) ✅, `go vet ./...` ✅, `npm test` (49/49) ✅, `npm run build` ✅, `wails build -trimpath` ✅, `git diff --check` ✅ |
+| 2026-12-08 | — | **Виправлення блоку P0 + P1 за результатами аудиту.** (1) Балістичний солвер (`internal/chartdata/ballistics.go`) переведено з фіксованого RK4 (`dt=1e-6`) на адаптивний Dormand–Prince RK45 (`ode.Step` у `internal/ode/rk45.go`) із точною локалізацією подій (`P=Pfor`, `e=svod` для `FORMA=7`, `e=ek`, `L=ld`, пік тиску `dp/dt=0`), збереженням точки піка на графіку та явними помилками при недосягненні дульного зрізу або згоранні заряду нижче `PFOR`. (2) Виправлено критичний баг 7-канального пороху (`FORMA=7`): додано двофазний перехід `FAZA2` (`z >= 1`, `Pmax` 150.1 МПа замість 5085.7 МПа). (3) Повністю прибрано тиху підстановку дефолтів 2А65, евристики одиниць і тиху підміну `ld <= 0`: `Ballistics()` тепер повертає явну помилку з переліком відсутніх/некоректних полів та фізичних порушень (`Lkam >= LS`, `OMEGA/RO >= W0`, `1 - KT·ΔT <= 0`, `TGOR <= 0`), дозволяючи коректні нулі (`Pfor=0`, `Kt=0`, `Ku1=0`) і від’ємну `Tn`. (4) Маса ствола `Qstv` тепер використовує фактичний шлях при піку тиску `lMax` (замість `0.4·ld`), без заглушки `1e7`; 5 коефіцієнтів міцності (`SIGMAE`, `NK`, `NC`, `ND`, `KSOGL`) винесено в опціональний згортаний блок (`PreparationInputs`, `barrelMassFields`, `BarrelMass *float64`), додано `HeatLossPercent` (`Qpot`), `FinalPsi` і `Warnings` (вкл. `ETAk=1` + попередження «Заряд не згорів повністю…»); JSON-імпорт тепер перевіряє underflow для всіх 27 полів `preparation`. (5) Фронтенд (`main.js`): виправлено кнопку «Скасувати» у `transfer-dialog` (`event.submitter?.value === 'cancel'`) та скидання `dialog.returnValue = 'cancel'` перед `showModal()` у `delete-dialog`, `rename-dialog`, `discard-dialog` (захист від повторної дії по `Escape`) | `go test ./...` (7 пакетів, incl. тести `FORMA=1..7`, `OZVB_3s`, `Qstv`, валідації, `ode.Step`) ✅, `go vet ./...` ✅, `npm test` (48/48) ✅, `npm run build` ✅, `wails build -trimpath` ✅, `git diff --check` ✅ |
 | 2026-11-28 | — | **Виключно portable-зберігання БД.** IBSolver використовує виключно portable-режим: база `ibsolver.db` завжди розташована поруч із виконуваним файлом (`DefaultPath()` = `DBPathNextTo(os.Executable())` = `filepath.Dir(exe)/ibsolver.db`); за її відсутності створюється нова база, за неможливості запису — явна помилка зі шляхом («…недоступний для запису; перевірте права запису до каталогу програми»). Fallback на `%APPDATA%\IBSolver\ibsolver.db` (`resolveDBPath` з `os.UserConfigDir`) повністю прибрано: жодних `%APPDATA%`/`%LOCALAPPDATA%`/home/cwd, `Open` більше не робить `MkdirAll` (каталоги не створюються, лише preflight `os.OpenFile(O_RDWR|O_CREATE)`), стара база в профілі ігнорується й лишається недоторканою, жодних копій/перенесів. Змінено: `internal/storage/sqlite/store.go` (`DBPathNextTo`, `DefaultPath`, `Open`), `app.go` (повідомлення про помилку), новий `portable_test.go` (6 сценаріїв: детермінований шлях, ігнор decoy-APPDATA, створення+ініціалізація поруч із exe, рестарт із тими ж даними, явна помилка без fallback при unwritable, no-MkdirAll), видалено `TestResolveDBPathPrefersDatabaseNextToExecutable`; docs: `AGENTS.md`, `README.md` | `go test ./...` (7 пакетів, incl. 6 нових portable-тестів) ✅, `go vet ./...` ✅, `npm test` ✅, `npm run build` ✅, `wails build -trimpath` ✅, `git diff --check` ✅ |
 | 2026-11-28 | — | Portable-режим БД: `resolveDBPath` у `storage/sqlite` — якщо `ibsolver.db` лежить поруч із exe, береться він, інакше `%APPDATA%\IBSolver\ibsolver.db`; отже готова версія запускається з однієї папки (exe + db) без bat-обгорток, робоча БД не чіпляється; тест `TestResolveDBPathPrefersDatabaseNextToExecutable`; білд `IBSolver 1.0` з копією БД покладено в `D:\go\ibsolver-refs\IBSolver 1.0\` (застаріло — див. запис вище) | `go test ./...` (7 пакетів, incl. новий тест) ✅, `go vet ./...` ✅, `wails build -trimpath` ✅ |
 | 2026-11-28 | — | Версіонування: нова константа `Version = "1.0"` у `version.go`, заголовок вікна Wails тепер `"IBSolver " + Version` → у верхньому лівому куті заголовка вікна показується «IBSolver 1.0»; тести `version_test.go` фіксують формат версії MAJOR.MINOR і використання в Title | `go test ./...` (incl. нові тести) ✅, `go vet ./...` ✅ |

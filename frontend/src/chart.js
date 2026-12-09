@@ -37,9 +37,24 @@ export function percentTickStep(span) {
     return step;
 }
 
-// Horizontal axis labels always carry exactly one decimal digit.
-export function formatXAxisTick(ms) {
-    return Number.isFinite(ms) ? ms.toFixed(1).replace('.', ',') : '—';
+// Choose an X-axis tick step in milliseconds: whole milliseconds for ranges >= 1 ms,
+// and clean 1-2-5 fractional steps for sub-millisecond shots (e.g. RPK-74 0.95 ms).
+export function xTickStepMs(spanMs) {
+    if (!Number.isFinite(spanMs) || spanMs <= 0) return 1;
+    if (spanMs >= 1) return Math.max(1, Math.ceil(spanMs / 5));
+    const raw = spanMs / 5;
+    const exp = Math.pow(10, Math.floor(Math.log10(raw)));
+    const frac = raw / exp;
+    const nice = frac <= 1 ? 1 : frac <= 2 ? 2 : frac <= 5 ? 5 : 10;
+    return nice * exp;
+}
+
+// Horizontal axis labels carry one decimal digit for >= 0.1 ms steps and more
+// precision only for sub-0.1 ms zoomed ranges.
+export function formatXAxisTick(ms, stepMs = 1) {
+    if (!Number.isFinite(ms)) return '—';
+    const decimals = stepMs >= 0.1 ? 1 : stepMs >= 0.01 ? 2 : 3;
+    return ms.toFixed(decimals).replace('.', ',');
 }
 
 export function valueRange(series, divisor, scale) {
@@ -74,7 +89,7 @@ export class TimeSeriesChart {
         canvas.addEventListener('pointermove', event => {
             if (!this.data) return;
             if (this.drag) {
-                const delta = (this.drag.x - event.clientX) / Math.max(1, canvas.getBoundingClientRect().width - 76) * (this.drag.range[1] - this.drag.range[0]);
+                const delta = (this.drag.x - event.clientX) / Math.max(1, canvas.getBoundingClientRect().width - 90) * (this.drag.range[1] - this.drag.range[0]);
                 this.range = clampRange(this.data.time, this.drag.range[0] + delta, this.drag.range[1] - this.drag.range[0]);
             }
             const fraction = this.fraction(event);
@@ -180,19 +195,20 @@ export class TimeSeriesChart {
         const [min, max] = this.range;
         const xAt = i => left + (times[i] - min) / (max - min) * pw;
         const first = Math.max(0, nearestIndex(times, min) - 1), last = Math.min(times.length - 1, nearestIndex(times, max) + 1);
-        // X grid: intermediate ticks at whole milliseconds, the final tick
-        // sits at the end of the range and may be fractional.
+        // X grid: intermediate ticks on nice millisecond steps (sub-ms for short shots),
+        // and a final tick at the end of the range.
         const minMs = min * millisecondsPerSecond, maxMs = max * millisecondsPerSecond;
-        const xStepMs = Math.max(1, Math.ceil((maxMs - minMs) / 5));
+        const xStepMs = xTickStepMs(maxMs - minMs);
         const xTicks = [];
-        for (let t = Math.ceil(minMs - 1e-9); t < maxMs - 1e-9; t += xStepMs) xTicks.push(t);
+        const firstTick = Math.ceil((minMs - 1e-9) / xStepMs) * xStepMs;
+        for (let t = firstTick; t < maxMs - xStepMs * 0.15; t += xStepMs) xTicks.push(t);
         xTicks.push(maxMs);
         for (const tickMs of xTicks) {
             const x = left + (tickMs / millisecondsPerSecond - min) / (max - min) * pw;
             c.strokeStyle = '#354458'; c.lineWidth = 1;
             c.beginPath(); c.moveTo(x, top); c.lineTo(x, top + ph); c.stroke();
             c.fillStyle = '#b7c5d6'; c.textAlign = 'center';
-            c.fillText(formatXAxisTick(tickMs), x, top + ph + 21);
+            c.fillText(formatXAxisTick(tickMs, xStepMs), x, top + ph + 21);
         }
         c.fillStyle = '#dce5ef'; c.textAlign = 'center'; c.font = '600 12px Segoe UI, sans-serif';
         c.fillText('Час, мс', left + pw / 2, h - 7);

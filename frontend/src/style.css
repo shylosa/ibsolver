@@ -49,6 +49,7 @@ aside { padding: 18px 16px; overflow-y: auto; background: #19222e; }
 #result-state.stale { color: #edb565; }
 dl { display: grid; grid-template-columns: 1fr auto; gap: 7px 10px; font-size: 11px; padding-bottom: 15px; border-bottom: 1px solid #303d4e; }
 dt { color: #91a2b7; } dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; white-space: nowrap; }
+.unit-nowrap { white-space: nowrap; }
 .chart-toolbar { display: flex; align-items: flex-start; gap: 10px; padding: 6px 16px 8px; flex-shrink: 0; }
 #legend { display: flex; flex-wrap: wrap; gap: 6px 14px; flex: 1; min-width: 0; }
 .chart-actions { display: flex; gap: 6px; flex: none; }
@@ -98,6 +99,9 @@ input[aria-invalid=true] { border-color: #e38474; }
 .preparation-column h3 { margin: 0 0 7px; font-size: 11px; line-height: 1.3; font-weight: 600; color: #c2d1e1; }
 .preparation-column-fields { display: grid; grid-template-columns: 1fr; gap: 7px; }
 .preparation-grid label { max-width: none; }
+.preparation-column-stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.preparation-column-stack > .preparation-column:last-child { flex: 1 0 auto; }
+.column-optional { font-weight: 400; color: #8fa2b7; }
 @media (max-width: 1050px) { .preparation-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 850px) { .preparation-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .preparation-field { display: grid; min-width: 0; gap: 3px; }

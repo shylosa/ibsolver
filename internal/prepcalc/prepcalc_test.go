@@ -276,6 +276,7 @@ func TestValidate(t *testing.T) {
 		{"negative d", Inputs{D: -5.45, Q: 1, Vd: 1, Ns: 1, F1: 1, Af: 1}, ErrInvalidInput},
 		{"zero q", Inputs{D: 5.45, Q: 0, Vd: 1, Ns: 1, F1: 1, Af: 1}, ErrInvalidInput},
 		{"zero ns", Inputs{D: 5.45, Q: 1, Vd: 1, Ns: 0, F1: 1, Af: 1}, ErrInvalidInput},
+		{"zero af", Inputs{D: 5.45, Q: 1, Vd: 1, Ns: 1, F1: 1, Af: 0}, ErrInvalidInput},
 	}
 	for _, tc := range cases {
 		if _, err := Calculate(tc.in, DefaultTable1()); err == nil {

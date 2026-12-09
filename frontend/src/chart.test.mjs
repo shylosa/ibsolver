@@ -1,10 +1,10 @@
-﻿import assert from 'node:assert/strict';
+import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
 
 // Import the browser module without adding a package-wide module convention.
 const source = await readFile(new URL('./chart.js', import.meta.url), 'utf8');
-const {normalizationDivisor, seriesPreference, verticalLimit, formatAxisValue, percentTickStep, formatXAxisTick, valueRange, nearestIndex, clampRange, TimeSeriesChart} = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+const {normalizationDivisor, seriesPreference, verticalLimit, formatAxisValue, percentTickStep, xTickStepMs, formatXAxisTick, valueRange, nearestIndex, clampRange, TimeSeriesChart} = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
 
 test('automatic normalization handles zero, negative and constant series', () => {
     for (const [values, expected] of [[[0,0],1],[[-3,-3],3],[[2,2],2],[[-7,2],7]]) {
@@ -63,6 +63,12 @@ test('y ticks step over multiples of 25, x labels use one decimal digit', () => 
     assert.equal(formatXAxisTick(15.2), '15,2');
     assert.equal(formatXAxisTick(100), '100,0');
     assert.equal(formatXAxisTick(Number.NaN), '—');
+    // Sub-millisecond shots (e.g. RPK-74 0.946 ms) get clean fractional steps.
+    assert.equal(xTickStepMs(15.2), 4);
+    assert.equal(xTickStepMs(0.946), 0.2);
+    assert.equal(xTickStepMs(0.25), 0.05);
+    assert.equal(formatXAxisTick(0.25, 0.05), '0,25');
+    assert.equal(formatXAxisTick(0.015, 0.005), '0,015');
 });
 
 test('preferences follow IDs and preserve all-hidden legacy settings', () => {

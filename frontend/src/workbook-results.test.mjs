@@ -54,7 +54,7 @@ test('workbookResultSections starts with the transfer block and keeps cell refer
     assert.equal(sections.length, 6);
     assert.deepEqual(sections[0].title, 'Для введення в програму');
     assert.deepEqual(sections[0].rows.map(([term, value]) => [term, value]), [
-        ['W0 (F72), м³', '0.00000198530'],
+        ['W0 (F72), куб.м', '0.00000198530'],
         ['pm (F73), МПа', '440.012'],
         ['Lс.у (F74), м', '0.412796'],
     ]);
@@ -89,7 +89,7 @@ test('workbookResultSections tolerates missing or partial results', () => {
     assert.deepEqual(workbookResultSections(undefined), []);
     const partial = workbookResultSections({transfer: {w0: 1.5e-06}});
     assert.equal(partial.length, 6);
-    assert.deepEqual(partial[0].rows[0].slice(0, 2), ['W0 (F72), м³', '0.00000150000']);
+    assert.deepEqual(partial[0].rows[0].slice(0, 2), ['W0 (F72), куб.м', '0.00000150000']);
     assert.equal(partial[0].rows[1][1], '—');
     assert.match(partial[2].title, /рядок —/);
 });

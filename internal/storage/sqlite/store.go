@@ -310,13 +310,16 @@ func (s *Store) DuplicateConfiguration(id int64) (int64, error) {
 
 // setActiveConfiguration rewrites the single settings row inside an open transaction.
 func setActiveConfiguration(tx *sql.Tx, id int64) error {
+	settings := domain.DefaultSettings()
 	var settingsJSON string
-	if err := tx.QueryRow("SELECT settings_json FROM app_settings WHERE id=1").Scan(&settingsJSON); err != nil {
+	err := tx.QueryRow("SELECT settings_json FROM app_settings WHERE id=1").Scan(&settingsJSON)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	var settings domain.Settings
-	if err := json.Unmarshal([]byte(settingsJSON), &settings); err != nil {
-		return err
+	if err == nil {
+		if err := json.Unmarshal([]byte(settingsJSON), &settings); err != nil {
+			return err
+		}
 	}
 	settings.ActiveConfigurationID = id
 	if err := settings.Validate(); err != nil {
@@ -402,14 +405,14 @@ func (s *Store) Load() (domain.State, error) {
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return state, err
 	}
-	rows, err := s.db.Query("SELECT id, name, inputs_json, numerical_json, created_at, updated_at, (SELECT max(id) FROM runs WHERE configuration_id=configurations.id), coalesce((SELECT result_version FROM runs WHERE configuration_id=configurations.id ORDER BY id DESC LIMIT 1), ''), (SELECT count(*) FROM runs WHERE configuration_id=configurations.id) FROM configurations ORDER BY id")
+	rows, err := s.db.Query("SELECT id, name, inputs_json, numerical_json, created_at, updated_at, (SELECT max(id) FROM runs WHERE configuration_id=configurations.id), (SELECT count(*) FROM runs WHERE configuration_id=configurations.id) FROM configurations ORDER BY id")
 	if err != nil {
 		return state, err
 	}
 	for rows.Next() {
 		var c domain.Configuration
-		var inputs, numerical, version string
-		if err = rows.Scan(&c.ID, &c.Name, &inputs, &numerical, &c.CreatedAt, &c.UpdatedAt, &c.LatestRunID, &version, &c.RunsCount); err != nil {
+		var inputs, numerical string
+		if err = rows.Scan(&c.ID, &c.Name, &inputs, &numerical, &c.CreatedAt, &c.UpdatedAt, &c.LatestRunID, &c.RunsCount); err != nil {
 			rows.Close()
 			return state, err
 		}

@@ -23,6 +23,24 @@ func TestPreparationPersistenceExchangeAndHistoricalRun(t *testing.T) {
 	if err != nil || state.Active.Mode != domain.ModePreparation || state.Run != nil {
 		t.Fatalf("default: %+v %v", state, err)
 	}
+	// Empty preparation configuration must refuse calculation explicitly (no silent 2A65 defaults).
+	if _, err = service.Calculate(t.Context(), state.Active.ID); err == nil {
+		t.Fatal("expected calculation on empty preparation inputs to fail")
+	}
+	f := func(v float64) *float64 { return &v }
+	forma := 6
+	cfg := state.Active
+	cfg.Parameters.Preparation = &domain.PreparationInputs{
+		Pmax: f(270e6), Vd: f(810), D: f(0.1524), Q: f(43.6), Ns: f(0.82),
+		Hi: f(1.285), Af: f(1.06), Pfor: f(25e6), Lc: f(6.275), Kt: f(1.8e-3),
+		Tn: f(15), Forma: &forma, Omega: f(11.64), W0: f(0.0171), Ro: f(1620),
+		Tg15: f(2700), Ku1: f(0), F1: f(1e6), U15: f(0.65e-9), Svod: f(0.0012),
+		Pvos: f(10e6), Tvos: f(1600),
+	}
+	state, err = service.SaveConfiguration(cfg, state.Settings)
+	if err != nil {
+		t.Fatalf("save 2A65 config: %v", err)
+	}
 	state, err = service.Calculate(t.Context(), state.Active.ID)
 	if err != nil || state.Run == nil || len(state.Run.Chart.Series) != 6 || state.Run.Summary.Kind != "BALLISTICS" {
 		t.Fatalf("failed to calculate preparation ballistics: %+v %v", state.Run, err)
@@ -71,6 +89,17 @@ func TestPreparationPersistenceExchangeAndHistoricalRun(t *testing.T) {
 	}
 	if rows[1][1] != "10000000.0" || rows[1][2] != "1600.0" {
 		t.Fatalf("BAS CSV initial pressure/temperature: %q %q", rows[1][1], rows[1][2])
+	}
+	// Exported 9-column ballistics CSV must re-import cleanly into the 6 chart series.
+	reimported, err := ReadSeriesCSV(exported)
+	if err != nil {
+		t.Fatalf("re-import exported ballistics CSV failed: %v", err)
+	}
+	if len(reimported.Series) != 6 || len(reimported.Time) != len(state.Run.Chart.Time) {
+		t.Fatalf("re-imported ballistics CSV shape: series=%d time=%d", len(reimported.Series), len(reimported.Time))
+	}
+	if reimported.Series[0].Unit != "МПа" || reimported.Series[0].Values[0] != 10.0 {
+		t.Fatalf("re-imported pressure conversion: unit=%q v0=%g", reimported.Series[0].Unit, reimported.Series[0].Values[0])
 	}
 	c := state.Active
 	historical := state.Run
@@ -150,6 +179,23 @@ func TestReadNeutralCSV(t *testing.T) {
 	bas, err := ReadSeriesCSV([]byte("t [ms],Pstv [MPa],Tstv [K],PSI,V [m/s],L [m],G [kg/s]\n0,1,2,0,3,4,5\n500,6,7,0.5,8,9,10\n"))
 	if err != nil || bas.Time[1] != .5 || bas.Series[2].Name != "PSI" || bas.Series[2].Unit != "" {
 		t.Fatalf("BAS CSV: %+v %v", bas, err)
+	}
+	// Legacy Turbo Basic t_ms CSV with 9 columns and duplicate rounded timestamps.
+	legacyBas, err := ReadSeriesCSV([]byte(
+		"t_ms,P_Pa,T_K,E_mm,Z,PSI,V_m_s,L_m,G_kg_s\n" +
+			"0.000000,10000000.0,1600.0,0.0,0.0,0.0,0.0,0.0,64.7\n" +
+			"0.000000,10000001.0,1600.0,0.000001,0.000001,0.000001,0.0,0.0,64.7\n" +
+			"1.500000,50000000.0,2100.0,0.1,0.1,0.1,100.0,0.05,200.0\n",
+	))
+	if err != nil {
+		t.Fatalf("legacy t_ms CSV failed: %v", err)
+	}
+	if len(legacyBas.Time) != 2 || len(legacyBas.Series) != 6 || legacyBas.Series[0].Values[1] != 50.0 {
+		t.Fatalf("legacy t_ms CSV parsed unexpectedly: %+v", legacyBas)
+	}
+	// Backwards time in t_ms CSV must still be rejected.
+	if _, err := ReadSeriesCSV([]byte("t_ms,P_Pa,T_K\n1.0,1e7,1600\n0.5,2e7,1700\n")); err == nil {
+		t.Fatal("accepted backwards time in t_ms CSV")
 	}
 	for _, bad := range []string{"time,x\n0,1\n1,2", "time [s],x [m]\n0,1\n0,2", "time [s],x [m]\n0,1\n1,NaN", "time [s],x [m]\n0,1\n1,1e-999", "time [s],x [m]\n0,1\n1"} {
 		if _, err := ReadSeriesCSV([]byte(bad)); err == nil {

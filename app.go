@@ -43,8 +43,10 @@ func (a *App) startup(ctx context.Context) {
 
 func (a *App) shutdown(ctx context.Context) {
 	<-a.initDone
+	if a.service != nil {
+		a.service.Shutdown()
+	}
 	if a.store != nil {
-		a.service.CancelCalculation()
 		a.store.Close()
 	}
 }

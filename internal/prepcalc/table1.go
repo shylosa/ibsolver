@@ -98,9 +98,9 @@ func (t Table1) MatchIndex(arg float64) (int, error) {
 	}
 	switch {
 	case lo == 0:
-		return 0, newError(ErrTableRange, "Значення Ce = %g МДж/м³ менше за перший рядок таблиці Слухоцького (%g); у книзі це помилка #N/A", arg, t[0].Ce)
+		return 0, newError(ErrTableRange, "Значення Ce = %g МДж/куб.м менше за перший рядок таблиці Слухоцького (%g); у книзі це помилка #N/A", arg, t[0].Ce)
 	case lo == len(t):
-		return 0, newError(ErrTableRange, "Значення Ce = %g МДж/м³ досягає або перевищує останній рядок таблиці Слухоцького (%g); у книзі це помилка #REF!", arg, t[len(t)-1].Ce)
+		return 0, newError(ErrTableRange, "Значення Ce = %g МДж/куб.м досягає або перевищує останній рядок таблиці Слухоцького (%g); у книзі це помилка #REF!", arg, t[len(t)-1].Ce)
 	}
 	return lo, nil
 }

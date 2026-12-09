@@ -136,14 +136,23 @@ test('main.js wires the transfer button, dialog and safety rules', () => {
     // Edited values come from the validated dialog inputs, not the raw rows.
     assert.match(handler, /pendingTransferValues \?\? rows\.map\(row => \(\{key: row\.key, stored: row\.newStored\}\)\)/);
 
-    // The dialog form validates on submit and only closes on success.
+    // The dialog form validates on submit, explicitly honors the Cancel submitter,
+    // and only closes with 'transfer' on valid submission.
     assert.match(main, /\$\('transfer-dialog'\)\.querySelector\('form'\)\.addEventListener\('submit', event => \{/);
     assert.match(main, /event\.preventDefault\(\)/);
+    assert.match(main, /if \(event\.submitter\?\.value === 'cancel'\) \{[\s\S]*?\$\('transfer-dialog'\)\.close\('cancel'\);[\s\S]*?return;/);
     assert.match(main, /parseTransferRows\(rows, texts\)/);
     assert.match(main, /\$\('transfer-dialog'\)\.close\('transfer'\)/);
     assert.match(main, /input\.setAttribute\('aria-invalid', 'true'\)/);
     assert.match(main, /<dialog id="transfer-dialog">/);
+    assert.match(main, /id="transfer-warnings"/);
+    assert.match(main, /const warningsList = run\?\.summary\?\.workbook\?\.warnings \?\? \[\];/);
     assert.match(main, /Значення в колонці «Нове значення» можна редагувати\./);
+    // All confirmation dialogs reset returnValue to 'cancel' before showModal()
+    // so pressing Escape never re-triggers a previous destructive action.
+    for (const id of ['discard-dialog', 'rename-dialog', 'delete-dialog', 'transfer-dialog', 'external-dialog']) {
+        assert.match(main, new RegExp(`const dialog = \\$\\('${id}'\\);\\s*\\n\\s*dialog\\.returnValue = 'cancel';`), id);
+    }
     // Cancellation leaves everything untouched.
     assert.match(handler, /Передачу скасовано\. Значення не змінено\./);
     // Availability follows the live seven inputs and the shown run snapshot.

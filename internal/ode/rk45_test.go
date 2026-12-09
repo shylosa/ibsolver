@@ -252,3 +252,34 @@ func TestFiniteInputsCannotProduceNonfiniteResults(t *testing.T) {
 	_, err := Integrate(context.Background(), func(_ float64, y, dy []float64) error { dy[0] = math.MaxFloat64; return nil }, []float64{math.MaxFloat64}, []float64{0, 1}, o)
 	requireKind(t, err, NonFinite)
 }
+
+func TestStepMatchesAnalyticalDecayAndValidates(t *testing.T) {
+	rhs := func(_ float64, y, dy []float64) error {
+		dy[0] = -y[0]
+		return nil
+	}
+	y := []float64{1.0}
+	yNext := make([]float64, 1)
+	errEst := make([]float64, 1)
+	if err := Step(rhs, 0, 0.1, y, yNext, errEst); err != nil {
+		t.Fatalf("Step failed: %v", err)
+	}
+	errBig := math.Abs(yNext[0] - math.Exp(-0.1))
+	if errBig > 1e-9 {
+		t.Fatalf("Step accuracy at h=0.1: got %.12g want %.12g (err=%g)", yNext[0], math.Exp(-0.1), errBig)
+	}
+	if errEst[0] == 0 {
+		t.Fatal("expected nonzero error estimate")
+	}
+	// Halving h must reduce 5th-order local error by ~2^6 = 64x.
+	if err := Step(rhs, 0, 0.05, y, yNext, errEst); err != nil {
+		t.Fatalf("Step(0.05) failed: %v", err)
+	}
+	errSmall := math.Abs(yNext[0] - math.Exp(-0.05))
+	if errSmall > 1e-11 || errBig/errSmall < 50 {
+		t.Fatalf("Expected O(h^6) local convergence: err(0.1)=%g err(0.05)=%g ratio=%.1f", errBig, errSmall, errBig/errSmall)
+	}
+	requireKind(t, Step(nil, 0, 0.1, y, yNext, errEst), InvalidInput)
+	requireKind(t, Step(rhs, 0, 0, y, yNext, errEst), InvalidInput)
+	requireKind(t, Step(rhs, 0, 0.1, y, nil, errEst), InvalidInput)
+}

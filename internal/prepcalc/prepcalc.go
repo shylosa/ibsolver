@@ -109,6 +109,9 @@ func (in Inputs) Validate() error {
 	if in.F1 <= 0 {
 		return newError(ErrInvalidInput, "Коефіцієнт f1 має бути додатним числом, отримано %g", in.F1)
 	}
+	if in.Af <= 0 {
+		return newError(ErrInvalidInput, "Коефіцієнт af має бути додатним числом, отримано %g", in.Af)
+	}
 	return nil
 }
 
@@ -314,14 +317,17 @@ func (r Result) Validate() error {
 		name string
 		v    float64
 	}{
-		{"Eд", r.Ed}, {"Cq", r.Cq}, {"Ce", r.Ce}, {"S", r.S},
+		{"Eд", r.Ed}, {"Eд (МДж)", r.EdMJ}, {"Cq", r.Cq}, {"Ce", r.Ce}, {"Ce (МДж)", r.CeMJ}, {"S", r.S},
 		{"pm.кр", r.PmKr}, {"Delta", r.Delta}, {"Hi", r.Hi},
 		{"Kисп", r.Kisp}, {"Lств/d", r.LstvD},
-		{"Omega", r.Omega}, {"W0", r.W0}, {"l0", r.L0},
-		{"Lств", r.LcCalc}, {"LS", r.LS}, {"lкам", r.Lkam}, {"lд", r.Ld},
-		{"Λд", r.LambdaD}, {"pm.кр.у", r.PmKrU}, {"Lс.у", r.LcU},
-		{"lд.у", r.LdU}, {"Λ1", r.Lambda1}, {"φ", r.Fi}, {"pm", r.Pm},
+		{"Omega", r.Omega}, {"Omega (г)", r.OmegaG}, {"W0", r.W0}, {"W0 (л)", r.W0L},
+		{"l0", r.L0}, {"l0 (мм)", r.L0MM},
+		{"Lств", r.LcCalc}, {"Lств (мм)", r.LcMM}, {"LS", r.LS},
+		{"lкам", r.Lkam}, {"lкам (мм)", r.LkamMM}, {"lд", r.Ld}, {"lд (мм)", r.LdMM},
+		{"Λд", r.LambdaD}, {"pm.кр.у", r.PmKrU}, {"LSu", r.LSu}, {"Lс.у", r.LcU},
+		{"lд.у", r.LdU}, {"Λд.у", r.LambdaDU}, {"Λ1", r.Lambda1}, {"φ", r.Fi}, {"pm", r.Pm},
 		{"ηд", r.EttaD},
+		{"Transfer.W0", r.Transfer.W0}, {"Transfer.Pm", r.Transfer.Pm}, {"Transfer.LS", r.Transfer.LS},
 	}
 	for _, f := range fields {
 		if !finite(f.v) {

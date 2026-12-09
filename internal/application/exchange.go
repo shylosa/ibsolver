@@ -117,12 +117,15 @@ func completeConfigurationJSON(data []byte) error {
 	for mode, raw := range parameters {
 		var template []byte
 		if mode == "preparation" {
-			if err := validateNullableNumbers(raw, []string{"d", "q", "vd", "lc", "ns", "f1", "af"}); err != nil {
+			if err := validateNullableNumbers(raw, []string{"d", "q", "vd", "lc", "ns", "f1", "af"}, []string{
+				"pmax", "hi", "pfor", "kt", "tn", "omega", "w0", "ro", "tg15",
+				"ku1", "u15", "svod", "pvos", "tvos", "sigmaE", "nk", "nc", "nd", "ksogl",
+			}); err != nil {
 				return err
 			}
 			continue
 		} else if mode == "preparationWorkbook" {
-			if err := validateNullableNumbers(raw, []string{"d", "q", "vd", "lc", "ns", "f1", "af"}); err != nil {
+			if err := validateNullableNumbers(raw, []string{"d", "q", "vd", "lc", "ns", "f1", "af"}, nil); err != nil {
 				return err
 			}
 			continue
@@ -138,14 +141,17 @@ func completeConfigurationJSON(data []byte) error {
 	return nil
 }
 
-func validateNullableNumbers(raw []byte, keys []string) error {
+func validateNullableNumbers(raw []byte, requiredKeys, optionalKeys []string) error {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		return err
 	}
-	for _, key := range keys {
+	check := func(key string, required bool) error {
 		if len(fields[key]) == 0 {
-			return fmt.Errorf("Відсутній параметр: %s", key)
+			if required {
+				return fmt.Errorf("Відсутній параметр: %s", key)
+			}
+			return nil
 		}
 		text := strings.TrimSpace(string(fields[key]))
 		if text != "null" {
@@ -153,6 +159,17 @@ func validateNullableNumbers(raw []byte, keys []string) error {
 			if err != nil || decimalUnderflow(text, n) {
 				return fmt.Errorf("Число поза діапазоном binary64: %s", key)
 			}
+		}
+		return nil
+	}
+	for _, key := range requiredKeys {
+		if err := check(key, true); err != nil {
+			return err
+		}
+	}
+	for _, key := range optionalKeys {
+		if err := check(key, false); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -294,7 +311,9 @@ func exportChartCSV(d domain.ChartData) ([]byte, error) {
 }
 
 // ReadSeriesCSV opens neutral numeric data independently of configurations/runs.
-// The first column is time in seconds, followed by up to six named series.
+// It supports standard neutral CSVs («time [s]», «Час [с]», «t [ms]» + 1..6
+// «Назва [одиниця]» columns) as well as exported/legacy ballistics CSVs
+// («t_ms,P_Pa,T_K,E_mm,Z,PSI,V_m_s,L_m,G_kg_s»), mapping the 6 primary curves.
 func ReadSeriesCSV(data []byte) (domain.ChartData, error) {
 	var chart domain.ChartData
 	if len(data) > 8<<20 || !utf8.Valid(data) {
@@ -302,8 +321,14 @@ func ReadSeriesCSV(data []byte) (domain.ChartData, error) {
 	}
 	reader := csv.NewReader(strings.NewReader(strings.TrimPrefix(string(data), "\ufeff")))
 	header, err := reader.Read()
-	if err != nil || len(header) < 2 || len(header) > 7 || (header[0] != "Час [с]" && header[0] != "time [s]" && header[0] != "t [ms]") {
-		return chart, fmt.Errorf("CSV: перший стовпець «time [s]», «Час [с]» або «t [ms]», далі 1–6 рядів «Назва [одиниця]»; роздільник — кома")
+	if err != nil || len(header) < 2 {
+		return chart, fmt.Errorf("CSV: перший стовпець «time [s]», «Час [с]», «t [ms]» або «t_ms», далі ряди даних; роздільник — кома")
+	}
+	if header[0] == "t_ms" {
+		return readBallisticsCSV(reader, header)
+	}
+	if len(header) > 7 || (header[0] != "Час [с]" && header[0] != "time [s]" && header[0] != "t [ms]") {
+		return chart, fmt.Errorf("CSV: перший стовпець «time [s]», «Час [с]», «t [ms]» або «t_ms», далі 1–6 рядів «Назва [одиниця]»; роздільник — кома")
 	}
 	timeScale := 1.0
 	if header[0] == "t [ms]" {
@@ -346,6 +371,115 @@ func ReadSeriesCSV(data []byte) (domain.ChartData, error) {
 			} else {
 				chart.Series[column-1].Values = append(chart.Series[column-1].Values, n)
 			}
+		}
+	}
+	return chart, chart.Validate()
+}
+
+type ballisticsColumnSpec struct {
+	name  string
+	unit  string
+	scale float64
+	aux   bool
+}
+
+var knownBallisticsCSVColumns = map[string]ballisticsColumnSpec{
+	"P_Pa":   {name: "Тиск P", unit: "МПа", scale: 1e-6},
+	"T_K":    {name: "Температура T", unit: "К", scale: 1},
+	"V_m_s":  {name: "Швидкість V", unit: "м/с", scale: 1},
+	"L_m":    {name: "Переміщення L", unit: "м", scale: 1},
+	"PSI":    {name: "Частка згорілого Ψ", unit: "частка", scale: 1},
+	"G_kg_s": {name: "Газоприплив G", unit: "кг/с", scale: 1},
+	"E_mm":   {name: "Товщина згорілого шару E", unit: "мм", scale: 1, aux: true},
+	"Z":      {name: "Відносна товщина Z", unit: "частка", scale: 1, aux: true},
+}
+
+func readBallisticsCSV(reader *csv.Reader, header []string) (domain.ChartData, error) {
+	var chart domain.ChartData
+	if len(header) > 9 {
+		return chart, fmt.Errorf("CSV: занадто багато стовпців у балістичному файлі")
+	}
+	type colMap struct {
+		seriesIdx int // -1 when validated but skipped (aux column when >6 series)
+		scale     float64
+	}
+	// Decide whether to skip auxiliary E_mm/Z columns when more than 6 data columns exist.
+	dropAux := len(header)-1 > 6
+	mapping := make([]colMap, len(header)-1)
+	for i, label := range header[1:] {
+		spec, ok := knownBallisticsCSVColumns[strings.TrimSpace(label)]
+		if !ok {
+			end := strings.LastIndex(label, " [")
+			if end < 1 || !strings.HasSuffix(label, "]") {
+				return chart, fmt.Errorf("CSV: невідомий стовпець балістичного файлу: %s", label)
+			}
+			spec = ballisticsColumnSpec{name: label[:end], unit: label[end+2 : len(label)-1], scale: 1}
+		}
+		if dropAux && spec.aux {
+			mapping[i] = colMap{seriesIdx: -1, scale: spec.scale}
+			continue
+		}
+		if len(chart.Series) >= 6 {
+			return chart, fmt.Errorf("CSV: підтримується не більше 6 рядів на графіку")
+		}
+		mapping[i] = colMap{seriesIdx: len(chart.Series), scale: spec.scale}
+		chart.Series = append(chart.Series, domain.Series{
+			ID:   fmt.Sprintf("csv-%d", len(chart.Series)),
+			Name: spec.name,
+			Unit: spec.unit,
+		})
+	}
+	if len(chart.Series) == 0 {
+		return chart, fmt.Errorf("CSV: відсутні ряди даних")
+	}
+
+	rowVals := make([]float64, len(chart.Series))
+	for rowIndex := 2; ; rowIndex++ {
+		row, err := reader.Read()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return chart, fmt.Errorf("CSV, рядок %d: %w", rowIndex, err)
+		}
+		var tSec float64
+		for column, text := range row {
+			trimmed := strings.TrimSpace(text)
+			n, err := strconv.ParseFloat(trimmed, 64)
+			if err != nil || math.IsNaN(n) || math.IsInf(n, 0) || decimalUnderflow(trimmed, n) {
+				return chart, fmt.Errorf("CSV: некоректне число, рядок %d, стовпець %d", rowIndex, column+1)
+			}
+			if column == 0 {
+				rawTime := n
+				tSec = n * 0.001
+				if math.IsNaN(tSec) || math.IsInf(tSec, 0) || (rawTime != 0 && tSec == 0) {
+					return chart, fmt.Errorf("CSV: час поза діапазоном секунд, рядок %d", rowIndex)
+				}
+			} else {
+				m := mapping[column-1]
+				if m.seriesIdx >= 0 {
+					scaled := n * m.scale
+					if math.IsNaN(scaled) || math.IsInf(scaled, 0) {
+						return chart, fmt.Errorf("CSV: некоректне число, рядок %d, стовпець %d", rowIndex, column+1)
+					}
+					rowVals[m.seriesIdx] = scaled
+				}
+			}
+		}
+		// Legacy BAS CSV exports (e.g. 2A65.CSV) can emit duplicate rounded t_ms rows;
+		// keep the latest values for identical timestamps, while rejecting backwards time.
+		if nPts := len(chart.Time); nPts > 0 && tSec == chart.Time[nPts-1] {
+			for sIdx, val := range rowVals {
+				chart.Series[sIdx].Values[nPts-1] = val
+			}
+			continue
+		}
+		if len(chart.Time) >= 20000 {
+			return chart, fmt.Errorf("CSV: не більше 20000 точок")
+		}
+		chart.Time = append(chart.Time, tSec)
+		for sIdx, val := range rowVals {
+			chart.Series[sIdx].Values = append(chart.Series[sIdx].Values, val)
 		}
 	}
 	return chart, chart.Validate()
